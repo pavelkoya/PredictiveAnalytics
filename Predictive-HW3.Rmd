@@ -1,0 +1,946 @@
+---
+title: "Predictive HW3 — Daniel Pavelko"
+author: "Daniel Pavelko"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    pandoc_args: ["--from", "markdown+tex_math_single_backslash+raw_tex"]
+---
+
+```{r}
+text <- readLines("/Users/danielpavelko/Downloads/Predictive HW3 - Daniel Pavelko.Rmd", encoding = "UTF-8")
+text <- iconv(text, from = "UTF-8", to = "ASCII//TRANSLIT")
+writeLines(text, "Predictive-HW3---Daniel-Pavelko-clean.Rmd")
+```
+
+## Data 501: Homework Assignment 3
+
+### Daniel Pavelko
+
+### Question 1
+
+We recently learned that the assumptions behind the linear regression framework need not hold true in practice, and one has to check them; if they are not satisfied then the whole framework falls apart.
+In this question, we are going to use simulation to see how much damage these assumption violations can cause.
+The simulation is coded up as the function myIllustration below.
+It takes in a function that describes the data generating process as the first argument, along with arguments like beta_1 (default value =0), n (default = 20) and nTrials (default =1000) that represent the true regression coefficient in the model, the sample size, and the number of repetitions in the simulation.
+In each repetition, we 1.
+generate a sequence X of n numbers from -1 to 1, equally spaced.
+2.
+generate the Y value based on the given data generating process, the X vector, and beta_1.
+3.
+Compute the t-statistic in the simple linear model $lm(Y\~X)$ according to the formula betab1 se(betab1) This is the statistic in testing if beta1 = 0.
+After this process is repeated for nTrials times, we collect all the returned t-statistics, and plot their histogram (in gray).
+We also plot the estimated density (in blue) and overlay them with the density function of t distribution with n - 2 degrees of freedom, which is the distribution that t-statistic should follow if all the model assumptions are correct and if beta1 = 0.
+To illustrate the reject region of the test, we use two orange shadowed areas that correspond to $\|t\| \> tα/2 where α = 0.05$.
+Note that the area under the red curve in the orange shadow equals 0.05.
+The title of the histogram graph shows how often one would falsely reject the null hypothesis by using this reject region.
+It is computed as the proportion of the t-statistics whose absolute values are greater than tα/2 (roughly speaking, the area under the histogram/estimated density in the orange shadow.) We also show the 2 x 2 diagnostic plot for the linear model corresponding to the data set in the last of the nTrials many repetitions.
+
+```{r}
+myIllustration <- function(data_generating_process, beta_1 = 0, n = 20, nTrials = 1000){
+  Tstats = numeric(nTrials)
+  
+  for(i in 1:nTrials){
+    X = seq(-1, 1, length.out = n)
+    Y = data_generating_process(X, beta_1)
+    Tstats[i] <- summary(lm(Y ~ X))$coefficient[2,3]
+  }
+  
+  DF <- data.frame(t = Tstats)
+  cutoff <- qt(0.975, df = n-2)
+  
+  # plotting
+  par(mfrow = c(2,2))
+  plot(lm(Y ~ X))
+  library(ggplot2)
+  print(
+    ggplot(DF, aes(x = t)) +
+      geom_histogram(aes(y = stat(density)), bins = 30) +
+      geom_density(lwd = 2, col = "blue") +
+      stat_function(fun = dt, args = list(df = n-2), lwd = 2, col = 'red') +
+      annotate("rect", xmin = -Inf, xmax = -cutoff, ymin=-Inf, ymax=+Inf, alpha = .2, fill = "orange") +
+      annotate("rect", xmin = cutoff, xmax = Inf, ymin=-Inf, ymax=+Inf, alpha = .2, fill = "orange") +
+      labs(title=paste("Falsely reject the null hypothesis for about ",
+                       100* mean(abs(Tstats) > cutoff), "% of the times.", sep = ''))
+  )
+  
+  # compute stats
+  mean_t <- mean(Tstats)
+  sd_t <- sd(Tstats)
+  skew_t <- mean((Tstats - mean_t)^3) / sd_t^3
+  kurt_t <- mean((Tstats - mean_t)^4) / sd_t^4
+  prop_reject <- mean(abs(Tstats) > cutoff)
+  
+  # summary
+  stats <- list(
+    mean = mean_t,
+    sd = sd_t,
+    skewness = skew_t,
+    kurtosis = kurt_t,
+    false_reject_rate = prop_reject
+  )
+  
+  print(stats)
+  return(invisible(stats))
+}
+```
+
+To show how the simulation would work, we first define function correct_model as our first data generating process.
+correct_model takes in X and beta_1 as the inputs, and return the response vector Y according to the equation: Yi = 0.5 + 0 · Xi + εi , where εi ∼ N(0, 0.8 2 ) independently for all i.
+After executing the command myIllustration(correct_model), we have the following graphs.
+
+```{r}
+set.seed(1)
+correct_model <- function(X, beta_1){
+epsilon = rnorm(length(X)) * 0.8
+Y = 0.5 + beta_1 * X + epsilon
+return(Y)
+}
+myIllustration(correct_model)
+```
+
+```{r}
+set.seed(1)
+mild_unequal_var_model <- function(X, beta_1){
+epsilon = rnorm(length(X)) * X
+Y = 0.5 + beta_1 * X + epsilon
+return(Y)
+}
+myIllustration(mild_unequal_var_model)
+```
+
+### Mild unequal variance in the error
+
+• True data-generating process: Y_i = 0.5 + beta_1 X_i + ε_i X_i, where ε_i ∼ N(0,1).
+The model assumption violated is constant variance of the error terms (the variance of ε depends on X → heteroscedasticity).
+• Residuals vs Fitted plot: The residuals form a funnel-shaped pattern, with residual spread increasing as fitted values increase.
+This indicates that the variance of the errors is not constant, confirming heteroscedasticity.
+• Normal Q-Q plot: Residuals show some deviation from the diagonal line, especially at the left tail.
+This mild departure arises because unequal variance distorts the normal pattern, even if the underlying ε is normally distributed.
+• Scale-Location plot: Shows a clear upward trend, meaning the square root of the standardized residuals grows with fitted values.
+This confirms non-constant variance (violated homoscedasticity).
+• Residuals vs Leverage plot: No strong outliers or high-leverage points appear, but a few points with large X cross the Cook's distance line at 0.5 because their errors have higher variance.
+• Simulated t-statistics: The histogram of simulated t-values is broader than the theoretical t-distribution.
+This occurs because heteroscedasticity affects the estimated standard errors, leading to unreliable inference.
+• False rejection rate: We would falsely reject the null hypothesis more often than 5% (13.7%), because the t-tests rely on the assumption of equal variance.
+Thus, we are making false rejections more often than we have signed up for.
+
+### (2) strong unequal variance in the error.
+
+```{r}
+set.seed(1)
+strong_unequal_var_model <- function(X, beta_1){
+epsilon = rnorm(length(X)) * exp(1+10*X)
+Y = 0.5 + beta_1 * X + epsilon
+return(Y)
+}
+myIllustration(strong_unequal_var_model)
+```
+
+```         
+•   True model and violated assumption:
+$Y_i = 0.5 + 0 \cdot X_i + \varepsilon_i, where \varepsilon_i \sim N(0, \sigma_i^2) and \sigma_i = e^{1 + 10X_i}.$
+The constant variance (homoskedasticity) assumption is violated because the variance of errors increases rapidly with X.
+•   Residuals vs Fitted:
+```
+
+The plot shows a funnel shape, where residuals spread out widely as fitted values increase after fitted values reached 800.
+This indicates strong heteroskedasticity — the variance of errors grows with the predicted value.
+• Normal Q-Q plot: The line is almost horizontal with noticeable deviations at both tails, showing that the residuals’ distribution is distorted — it’s no longer approximately normal, largely due to the unequal variance.
+• Scale-Location plot: The red line appears mostly horizontal, but residuals become larger once fitted values exceed $\~800$, revealing unequal variance concentrated in the higher fitted range — a milder but still visible pattern of heteroskedasticity.
+• Residuals vs Leverage plot: Two points cross the Cook’s distance line at 1, meaning they are highly influential and have a strong impact on the regression model — typical when a few extreme observations dominate the variance pattern.
+• Distribution of t-statistics: The simulated t-statistics distribution is wider and more irregular than the theoretical t-curve, showing that the usual t-distribution assumption fails under this model.
+• Distribution of t-statistics: The simulated t-statistics form a bimodal shape.
+This indicates the t-values are not centered around a single distribution as expected, showing that the model’s assumption violations have caused instability and distortion in the t-statistic behavior.
+• False rejection rate: Due to the severe violation of variance assumptions, the simulation rejects the null hypothesis more frequently (25.6%), causing an inflated Type I error rate and unreliable inference.
+
+### (3) error terms are t distributed (mild heavy tail)
+
+```{r}
+set.seed(1)
+t_error_model <- function(X, beta_1){
+epsilon = rt(length(X), df = 2)
+Y = 0.5 + beta_1 * X + epsilon
+return(Y)
+}
+myIllustration(t_error_model)
+```
+
+```         
+•   True model and violated assumption:
+```
+
+$Y_i = 0.5 + 0 \cdot X_i + \varepsilon\_i, where \varepsilon\_i \sim t(2).$
+The normality of errors assumption is violated because the t-distribution with 2 degrees of freedom has heavy tails, meaning extreme values occur more often than under normal errors.
+• Residuals vs Fitted: The plot shows no clear pattern, indicating linearity holds.
+However, a few residuals are farther from zero than in the correct model, hinting at more extreme values caused by heavy-tailed errors.
+• Normal Q–Q plot: The line is mostly straight, but there are noticeable deviations in both tails — confirming mild heavy tails (departures from normality in extremes).
+• Scale–Location plot: The spread of residuals is roughly constant, showing no clear heteroscedasticity; heavy tails mostly affect extreme points rather than variance pattern.
+• Residuals vs Leverage: Most points lie within Cook’s distance lines.
+• Distribution of t-statistics: The histogram shows close to a t distribution.
+Summary stats: mean ≈ 0.008, SD ≈ 1.06, skewness ≈ 0.13, kurtosis ≈ 2.99.
+• False rejection rate: Around 4%, which is within the expected 5% level — indicating that the heavy tails have not significantly inflated Type I errors.
+
+### (4) error terms are Cauchy distributed (strong heavy tail)
+
+```{r}
+set.seed(1)
+cauchy_error_model <- function(X, beta_1){
+epsilon = rcauchy(length(X))
+Y = 0.5 + beta_1 * X + epsilon
+return(Y)
+}
+myIllustration(cauchy_error_model)
+```
+
+```         
+•   True model and violated assumption:
+```
+
+$Y_i = 0.5 + 0 \cdot X_i + \varepsilon\_i, where \varepsilon\_i \sim \text{Cauchy}(0, 1).$
+The normality assumption is severely violated because Cauchy errors have very heavy tails and undefined variance.
+• Residuals vs Fitted: The plot shows several extreme residuals scattered far from the horizontal band.
+The relationship still appears linear, but the residual spread is erratic due to the influence of large outliers.
+• Normal Q–Q plot: The Q–Q line deviates sharply in both tails — 3 points are far from the reference line — a clear indication of strong heavy tails inconsistent with normal errors.
+• Scale–Location plot: The line is irregular, with a few points having extremely high residual variance.
+This suggests that extreme values dominate the spread, making it unstable.
+• Residuals vs Leverage: One point crosses the Cook’s distance line ar 0.5 level, indicating highly influential observation caused by the extreme outliers typical for the Cauchy distribution.
+• Distribution of t-statistics: The histogram is irregular, showing distorted peaks and long tails — different from a smooth t-distribution.
+Summary stats: mean ≈ 0.019, SD ≈ 1.04, skewness ≈ –0.06, kurtosis ≈ 2.69 (reflecting instability from outliers).
+• False rejection rate: Around 3.7%, which may appear acceptable, but the true reliability is questionable — the heavy tails can make inference unstable across trials.
+
+### (5) error terms are centered-lognormal distribution (skewed)
+
+```{r}
+set.seed(1)
+skewed_error_model <- function(X, beta_1){
+epsilon = exp(rnorm(length(X))) - exp(0.5)
+Y = 0.5 + beta_1 * X + epsilon
+return(Y)
+}
+myIllustration(skewed_error_model)
+```
+
+```         
+•   True model and violated assumption:
+```
+
+$Y_i = 0.5 + 0 \cdot X_i + \varepsilon\_i, where \varepsilon\_i = e\^{Z_i} - e\^{0.5}, Z_i \sim N(0,1).$
+The normality assumption is violated because the error term is positively skewed (lognormal).
+• Residuals vs Fitted: The residuals appear slightly asymmetric, with more positive outliers than negative ones.
+There’s no strong nonlinearity, but mild heterogeneity in the spread.
+• Normal Q–Q plot: The points deviate from the reference line mainly in the upper tail — indicating a mild positive skew (heavier right tail than normal).
+• Scale–Location plot: The trend line is mostly horizontal, though the residual variance increases slightly at higher fitted values — consistent with mild right-skewed errors.
+• Residuals vs Leverage: A few points approach the Cook’s distance line, but none appear strongly influential.
+The leverage structure remains mostly stable.
+• Distribution of t-statistics: The histogram is close to a t-distribution but slightly asymmetric — the right side of the curve is marginally heavier.
+Summary stats: mean ≈ 0.04, SD ≈ 1.08, skewness ≈ –0.05, kurtosis ≈ 3.02.
+• False rejection rate: About 3.9%, which is within the expected 5% level — the violation introduces minor distortion but doesn’t seriously affect inference.
+
+### (6) error terms follow AR(1) process (dependent error terms)
+
+```{r}
+set.seed(1)
+dependent_error_model <- function(X, beta_1){
+n = length(X)
+epsilon = rnorm(n)
+epsilon[2:n] = epsilon[1:(n-1)] + epsilon[2:n]
+Y = 0.5 + beta_1 * X + epsilon
+return(Y)
+}
+myIllustration(dependent_error_model)
+```
+
+```         
+•   True model and violated assumption:
+```
+
+$Y_i = 0.5 + 0 \cdot X_i + \varepsilon\_i, where \varepsilon*i =* \varepsilon{i-1} + u_i, and u_i \sim N(0,1).$
+The independence assumption of error terms is violated because residuals are serially correlated (each error depends on the previous one).
+• Residuals vs Fitted: Residuals show a visible pattern — neighboring points tend to move together, creating “runs” of positive and negative residuals instead of random scatter.
+This suggests autocorrelation.
+• Normal Q–Q plot: The points roughly follow the diagonal but with wider spread at the tails, indicating slight deviations from normality caused by correlated errors.
+• Scale–Location plot: The trend is uneven, with segments showing clusters of high or low variance, further hinting at dependence among errors rather than true heteroskedasticity.
+• Residuals vs Leverage: Several points approach the Cook’s distance line around 1, suggesting a few influential observations due to correlation effects, though leverage values themselves are not extreme.
+• Distribution of t-statistics: The histogram is wider and flatter than the t-distribution, indicating inflated variance in the t-statistics due to correlated residuals.
+Summary stats: mean ≈ 0.05, SD ≈ 1.59, skewness ≈ –0.16, kurtosis ≈ 3.49.
+• False rejection rate: Roughly 17.4%, far exceeding the nominal 5%.
+The correlation among errors inflates test statistics, leading to too many false rejections of the null hypothesis.
+
+### (7) regression function contains a quadratic term of X
+
+```{r}
+set.seed(1)
+quadratic_model <- function(X, beta_1){
+epsilon = rnorm(length(X))
+Y = 0.5 + beta_1 * X + 2*X^2 + epsilon
+return(Y)
+}
+myIllustration(quadratic_model)
+```
+
+```         
+•   The true data generating process is
+```
+
+$Y_i = 0.5 + 0 \cdot X_i + 2 \cdot X_i\^2 + \varepsilon\_i, where \varepsilon*i* \sim N(0, 1) independently for all i.$
+A linear regression model has been fitted, so the model assumption is violated because the true relationship is quadratic.
+• There is a visible pattern in the “Residuals vs Fitted” plot that suggests a different regression function is needed (the residuals show curvature).
+• The standardized residuals deviate from normality, as can be seen in the “Normal Q-Q” plot (heavy tails and systematic departures).
+• The “Scale-Location” plot suggest unequal variance of the error terms, especially at larger fitted values.
+• The “Residuals vs Leverage” plot shows a positive trend, with a couple of points approaching the Cook’s distance line, indicating potentially influential points due to the quadratic relationship.
+• The simulated t-statistics have a histogram/estimated density that is narrower and shifted compared with a t distribution because the linear model ignores the quadratic term.
+• If we reject the null hypothesis when $\|t\| \> t{\alpha/2}$, we would rarely falsely reject in this specific simulation (false rejection rate ≈ 2%), but the linear model is misspecified, so inference on the slope is not reliable.
+
+## Question 2 (based on Chapter 4 from the textbook CH)
+
+The data set state.x77 in R contains the following statistics (among others) related to the 50 states of the United States of America: • Population: population estimate (1975) • Income: per capita income (1974) • Illiteracy: illiteracy (1970, percent of population) • HS.Grad: percent high school graduates (1970)
+
+```{r}
+state.data = data.frame(state.x77)
+head(state.data)
+```
+
+We are interested in the relation between Income and other 3 variables (Population, Illiteracy, HS.Grad).
+(1) Produce a 4 by 4 scatter plot of the variables above.
+Hint: use the pairs function in the base or the ggpairs function in the package GGally.
+
+```{r}
+# Select relevant variables
+vars <- state.data[, c("Income", "Population", "Illiteracy", "HS.Grad")]
+
+library(GGally)
+
+# Create ggpairs plot
+ggpairs(vars,
+        title = "Scatterplot Matrix of Income, Population, Illiteracy, and HS.Grad",
+        aes(color = NULL, alpha = 0.7))
+```
+
+(2) Fit a multiple linear regression model to the data with Income as the response variable, and Population, Illiteracy, HS.Grad as the predictor variables. Comment on the significance of the variables in the model using the result of summary().
+
+```{r}
+model <- lm(Income ~ Population + Illiteracy + HS.Grad, data = state.data)
+
+# Display model summary
+summary(model)
+```
+
+In this multiple linear regression model, Population and HS.Grad are statistically significant predictors of per capita Income, while Illiteracy is not.
+The model explains a moderate amount of variation in income (R² ≈ 0.46), indicating that education and population are key factors influencing state-level income differences across the U.S.
+
+(3) Produce standard diagnostic plots of the multiple regression fit in part 2. Comment on which model assumptions may be violated.
+
+```{r}
+par(mfrow = c(2, 2))
+plot(model)
+```
+
+Normal Q-Q Plot: The points deviate noticeably from the 45° line, especially in both tails.
+This indicates that the residuals are not perfectly normally distributed, suggesting the presence of outliers or non-normality in the error terms.
+Scale-Location Plot: Homoscedasticity largely satisfied, with minor deviations.
+Residuals vs Leverage: The plot reveals that Alaska has crossed the Cook’s distance 0.5 line, indicating that it is a highly influential observation.
+
+Overall, the diagnostic plots indicate that while the model fits reasonably well, several assumptions are partially violated: • The linearity and normality assumptions show noticeable deviations.
+• The constant variance assumption appears acceptable.
+• Alaska is a potential influential outlier, as seen in the Residuals vs Leverage plot.
+
+(4) Plot DFFITS of the observations and find observations which have high influence, using critical value 0.5.
+
+```{r}
+# Compute DFFITS values
+dffits_values <- dffits(model)
+
+# Plot DFFITS
+plot(dffits_values, type = "h", 
+     main = "DFFITS for Each State",
+     xlab = "Observation Index (States)",
+     ylab = "DFFITS",
+     col = "steelblue")
+abline(h = c(-0.5, 0.5), col = "red", lty = 2)
+
+# Identify influential observations
+which(abs(dffits_values) > 0.5)
+names(dffits_values[abs(dffits_values) > 0.5])
+```
+
+Based on the DFFITS analysis, six states — Alaska, California, Mississippi, New Mexico, North Dakota, and Utah — are found to be influential.
+Their inclusion substantially affects the fitted model, indicating that the regression results should be interpreted with caution.
+This is consistent with previous diagnostics
+
+(5) Plot Cook’s distance of the observations and find observations which have high influence, using critical value 0.1. Compare this results with the result of part (4).
+
+```{r}
+# Compute Cook’s Distance
+cooks_values <- cooks.distance(model)
+
+# Plot Cook’s Distance
+plot(cooks_values, type = "h",
+     main = "Cook’s Distance for Each State",
+     xlab = "Observation Index (States)",
+     ylab = "Cook’s Distance",
+     col = "steelblue")
+abline(h = 0.1, col = "red", lty = 2)
+
+# Identify influential observations
+which(cooks_values > 0.1)
+names(cooks_values[cooks_values > 0.1])
+```
+
+Based on Cook’s Distance, Alaska, California, New Mexico, and Utah exert strong influence on the fitted regression model.
+These states should be examined for unusual characteristics (e.g., extreme population size or high income).
+Their presence may affect the stability of regression estimates, and refitting the model without them could help assess the robustness of the results.
+
+(6) Find states with outlying predictors by looking at the leverage values. Use critical value 0.3.
+
+```{r}
+# Compute leverage (hat values)
+leverage_values <- hatvalues(model)
+
+# Plot leverage values
+plot(leverage_values, type = "h",
+     main = "Leverage Values for Each State",
+     xlab = "Observation Index (States)",
+     ylab = "Leverage",
+     col = "darkgreen")
+abline(h = 0.3, col = "red", lty = 2)
+
+# Identify high-leverage points
+which(leverage_values > 0.3)
+names(leverage_values[leverage_values > 0.3])
+```
+
+California stands out as a high-leverage observation, meaning its predictor values are far from the average pattern of the other states.
+This suggests that California’s large population and relatively high income level make it distinct within the dataset.
+Although high leverage alone doesn’t imply a poor fit, it means California has strong potential to influence the regression coefficients — particularly if its residual is also large.
+
+(7) Find outliers, if any, in the response. Remove them from the data and refit a multiple linear regression model and compare the result with the previous fit in part (2). Hint: you are allowed to use outlierTest in the car package.
+
+```{r}
+library(car)
+
+# Test for outliers in the response variable
+outlierTest(model)
+```
+
+Alaska has the largest studentized residual, and its Bonferroni p-value = $0.01563 \> 0.05$, meaning statistically significant outliers in the response were detected
+
+```{r}
+# Remove the potential outlier
+state.data.no.outlier <- state.data[!(rownames(state.data) %in% "Alaska"), ]
+
+# Refit the model
+model_no_outlier <- lm(Income ~ Population + Illiteracy + HS.Grad, data = state.data.no.outlier)
+
+# Compare the two models
+summary(model)
+summary(model_no_outlier)
+```
+
+The outlierTest() identified Alaska as a potential outlier in the response variable.
+Removing it slightly improved the model’s fit and reduced residual variability.
+Importantly, the main conclusions remain consistent — Population and High School Graduation Rate are strong positive predictors of Income, while Illiteracy shows a negative, borderline-significant effect.
+Thus, the regression results are robust to the removal of this outlier.
+
+(8) As a summary, find all the influential states on the data set without the outlier in Y (after part 7 above) using the influence.measures function.
+
+```{r}
+infl_measures <- influence.measures(model_no_outlier)
+
+summary(infl_measures)
+```
+
+After removing the outlier in the response variable (Alaska), the influence.measures() analysis identified California and Hawaii as the most influential states.
+California remains influential primarily due to its high leverage and covariance ratio, while Hawaii shows strong influence through its DFFITS value, indicating a notable effect on model predictions.
+This suggests that both states have unique predictor combinations that significantly impact the regression model.
+
+
+## Question 3 (based on CH Exercise 4.11 on page 126) 
+Consider the Scottish hills races data.
+```{r}
+library(MASS)
+hills
+
+races.table <- hills
+head(races.table)
+```
+Choose an observation index i (e.g. i = 33, which corresponds to the outlying observation #33) and create an
+dummy variable U, where all the values of U are zero except for its i-th (33rd value) value which is one.
+```{r}
+i <- 33
+
+# make the dummy
+U <- rep(0, nrow(races.table))
+U[i] <- 1
+races.table$U <- U
+```
+
+Now consider comparing the following models:
+H0 : Time = beta0 + beta1Distance + beta2Climb + ϵ, say, Model 1
+H0 : Time = beta0 + beta1Distance + beta2Climb + beta3U + ϵ. say, Model 2
+Let t
+∗
+i =
+Yˆ
+i - Yˆ
+(i),i
+σˆ(i)
+√
+1 - Hii
+be the i-th externally standardized residual (studentized residuals), where σˆ
+2
+(i)
+is the
+mean squared error of fit without using the i-th observation, Hii is the i-th leverage value (that is, the i-th
+diagonal element of X
+
+X
+T X
+-1
+X
+T
+).
+(1) Fit both models to the entire data set (without removing the 33rd observation). Verify that the t-test
+statistic value for testing beta3 = 0 in Model 2 is the same as the 33rd externally standardized residual
+(studentized residuals; rstudent function in R) obtained from Model 1.
+
+```{r}
+# Model 1: without dummy
+model1 <- lm(time ~ dist + climb, data = races.table)
+
+# externally studentized residual (R's rstudent) for obs i
+rstudent_i <- rstudent(model1)[i]
+rstudent_i
+
+# Model 2: with dummy U
+model2 <- lm(time ~ dist + climb + U, data = races.table)
+
+# t-statistic for beta3
+summary(model2)$coef
+t_beta3 <- summary(model2)$coef["U","t value"]
+t_beta3
+
+# Compare
+c(rstudent_i = rstudent_i, t_beta3 = t_beta3, difference = rstudent_i - t_beta3)
+```
+The t-statistic for $\beta_3$ = 0 in Model 2 is identical to the externally studentized residual for observation #33 in Model 1.
+That confirms the theoretical result: $t^{*}_i = t(\hat\beta_3)$
+
+(2) Fit both models to the entire data set (without removing the 33rd observation). Verify that the F-test
+statistics value for testing Model 1 versus Model 2 reduces to the square of the i-th (33rd) externally
+standardized residual (studentized residuals).
+
+```{r}
+# F-test comparing models
+anova(model1, model2)
+
+# Externally studentized residual for observation 33
+t_i <- rstudent(model1)[33]
+
+# Compare
+F_test_value <- anova(model1, model2)$"F"[2]      # second row corresponds to Model 2 vs Model 1
+c(F_value = F_test_value, t_i_sq = t_i^2, difference = F_test_value - t_i^2)
+```
+The F-test for adding the dummy U is exactly the square of the 33rd externally studentized residual.
+This confirms that testing for an outlier via a t-test on a case-specific dummy or via an F-test comparing the two models is mathematically equivalent.
+
+(3) Fit Model 1 to the Scottish hills races data after removing the i-th (33rd) observation. Report the
+coefficient summary table. Hint: you may use the subset option in lm()
+```{r}
+# Fit Model 1 to the full data
+model1_full <- lm(time ~ dist + climb, data = races.table)
+
+# Fit Model 1 again, excluding observation 33
+model1_minus33 <- lm(time ~ dist + climb, data = races.table, subset = -33)
+
+# Show coefficient summary table
+summary(model1_minus33)
+```
+After removing the 33rd observation (“Two Breweries”), the regression model remains strong:
+
+$\hat{time} = -8.31 + 6.16 \cdot dist + 0.0107 \cdot climb$
+
+Both predictors remain highly significant (p < 0.001), and the model explains about 90% of the variation in race time.
+The removal of the 33rd case has negligible effect, confirming that the observation is not influential.
+
+
+## Question 4
+
+We use a simple simulated data to illustrate the use of the added-variable plot and the component+residual
+plot. The code chunk below generates a data set with three predictor variables and one response. Linear
+multiple regression is fit to the data. Pay attention to the true regression function, how each variable affects
+Y , and the true regression coefficients.
+
+```{r}
+library(car)
+X1 = runif(20,-1,1)
+X2 = runif(20,-1,1)
+X3 = runif(20,-1,1)
+epsilon = rnorm(20)*0.5
+Y = 0.5 + 3 * X1 + 4 * X2^2 + 0 * X3 + epsilon
+toydata = data.frame(Y, X1, X2, X3)
+model = lm(Y~., data = toydata)
+```
+1) Draw the added-variable plot for each of the three predictor variables. Describe whether the plots
+suggest a particular variable should be included in the model or not.
+
+```{r}
+avPlots(model)
+```
+X1: The plot of residuals shows a strong positive linear trend. 1 should definitely be included in the model.
+X2: The linear term of X2 alone may not be sufficient — we should consider adding a quadratic term I(X2^2).
+X3: Does not contribute meaningfully to explaining Y, because the true coefficient of X3 is 0.
+
+
+(2) Draw the component+residual plot for each of the three predictor variables. Describe how a particular
+variable should be included in the model, as suggested by these plots.
+
+```{r}
+par(mfrow = c(1,3))
+crPlots(model, terms = ~ X1 + X2 + X3)
+par(mfrow = c(1,1))
+```
+X1: The CR-plot shows a clear, roughly linear upward trend; the loess curve closely follows the straight line. X1 has a linear effect on Y. Include X1 as a linear term.
+X2: The CR-plot shows a pronounced U-shaped pattern, while the linear fit misses this curvature. This happens because the true effect in the DGP is quadratic (4 * X2^2). The predictor should be included nonlinearly — e.g., include I(X2^2) (or poly(X2, 2)) rather than only the linear X2 term.
+X3: The CR-plot shows a cloud of points with no trend; the loess curve is essentially flat and near the linear fit. X3 does not contribute meaningfully and can be excluded from the model.
+
+
+## Question 5
+
+We revisit Tomasetti and Vogelstein’s study on cancer incidence across tissues from Assignment 1. The
+second part of their paper deals with the existence of two clusters in the dataset: According to the authors,
+D-tumors (D for deterministic) can be attributed to some degree to environmental and genetic factors, while
+the risk of R-tumors (R for replicative) is affected mainly by random mutations occurring during replication
+of stem cells.
+```{r}
+tomasetti = read.csv("http://people.math.binghamton.edu/qiao/data501/data/Tomasetti.csv")
+head(tomasetti)
+```
+(1) The dataset also includes a column Cluster according to the classification of that tumor as Deterministic
+or Replicative. Fit a linear model as in Assignment 1 except that you will allow a different slope for
+log(Lcsd) between the D-tumors and R-tumors. Write down the regression function for a data point
+from each of these two clusters, respectively. Hint: Y = log(Risk) and X1 = log(Lcsd), and you will
+add an interaction term. We will assume that the two groups will have the same intercept.
+```{r}
+tomasetti$logRisk <- log(tomasetti$Risk)
+tomasetti$logLscd <- log(tomasetti$Lscd)
+
+# fit model with interaction, but without separate intercepts
+tomasetti.lm.cluster <- lm(logRisk ~ logLscd * Cluster - Cluster, data = tomasetti)
+
+summary(tomasetti.lm.cluster)
+```
+Regression function for a data point from Cluster == Deterministic:
+$\log(\text{Risk}) = \beta_0 + (\beta_1 + \beta_2)\log(\text{Lscd})$
+
+Regression function for a data point from Cluster == Replicative:
+$\log(\text{Risk}) = \beta_0 + \beta_1\log(\text{Lscd})$
+
+
+(2) Draw a scatterplot between the log(Risk) and log(Lcsd) with data points in the two different clusters
+shown in different colors and shapes. Also include the two regression lines for the two clusters in the
+same plot.
+
+```{r}
+coef <- coefficients(tomasetti.lm.cluster)
+beta0 <- coef["(Intercept)"]
+beta1 <- coef["logLscd"]
+beta2 <- coef["logLscd:ClusterReplicative"]
+
+# Create plot
+p <- ggplot(tomasetti, aes(x = logLscd, y = logRisk, color = Cluster, shape = Cluster)) +
+  geom_point(size = 3) +
+  labs(x = "log(Lscd)", y = "log(Risk)", title = "log(Risk) vs log(Lscd) by Cluster") +
+  theme_minimal() +
+  geom_abline(intercept = beta0, slope = beta1, lwd = 1.5, col = "red") +           # Deterministic
+  geom_abline(intercept = beta0, slope = beta1 + beta2, lwd = 1.5, col = "blue")    # Replicative
+
+p
+```
+(3) Conduct a F-test to compare the regression model here to the regression model in Assignment 1 which
+does not account for this classification (that is, the model in which the slope for log(Lcsd) is the same
+for all data points.) What is the p-value and what conclusion can you make?
+
+
+The p-value is . . . which is . . . . One would . . . .
+
+```{r}
+# Model without different slopes
+model_null <- lm(logRisk ~ logLscd, data = tomasetti)
+
+# Model allowing different slopes by cluster
+model_inter <- lm(logRisk ~ logLscd * Cluster - Cluster, data = tomasetti)
+
+# compare nested models with anova (F-test)
+anova_res <- anova(model_null, model_inter)
+print(anova_res)
+```
+The p-value is 4.92 x 10⁻⁶, which much less than 0.05.
+One would reject the null hypothesis, concluding that the slope of log(Lscd) differs significantly between Deterministic and Replicative tumors.
+Therefore, allowing different slopes for the two clusters provides a significantly better fit to the data than using a common slope for all tumor types.
+
+
+(4) Given that in the study the two clusters were assigned by these authors based on the dataset itself
+(i.e. based on the values of Lscd and Risk), do you think the logic behind using the above p-value from
+part 3 to make certain conclusion is OK in terms of research ethics?
+
+Because the two clusters were defined based on the same data used to test for their difference, this violates the principle of statistical independence between hypothesis generation and hypothesis testing. In other words, the clustering decision was data-driven, not pre-specified, so testing for a difference between the groups on that same data leads to circular reasoning and inflated Type I error.
+
+## Question 6 (CH Page 155, Exercise 5.5)
+
+ANOVA Table
+Source Sum of Squares df Mean Square F-test
+Regression 98.8313 1 98.8313 14.02
+Residual 338.449 48 7.05101
+Coefficient Table
+Variable Coefficient s.e t-Test p-value
+Intercept 15.58 0.54 28.8 < 0.0001
+X -2.81 0.75 -3.74 0.0005
+The above tables show a regression output obtained from fitting the model Y = beta0 + beta1X + ϵ to a set of data
+consisting of n workers in a given company, where Y is the weekly wages in $100 and X is the gender. The
+Gender variable is coded as 1 for Males and 0 for Females.
+(1) How many workers are there in the data set? [Hint: Use degrees of freedom for the sum of squared
+errors.]
+
+df_{residual} = n - 2 = 48 => n = 50
+
+(2) Compute the variance of Y ? [Hint: Use SST.]
+
+```{r}
+# Given values from ANOVA table
+SSR <- 98.8313    # Regression sum of squares
+SSE <- 338.449    # Residual sum of squares
+n <- 50           # Number of workers
+
+# Total Sum of Squares
+SST <- SSR + SSE
+
+# Variance of Y
+var_Y <- SST / (n - 1)
+
+# Display results
+list(
+  SSE = SSE,
+  SSR = SSR,
+  SST = SST,
+  variance_Y = var_Y
+)
+```
+(3) What percentage of the variability in Y can be accounted for by X? [Hint: Use SSR, SSE, SST, and
+the definition R2.]
+
+```{r}
+R2 <- SSR / SST
+
+list(
+  SST = SST,
+  R_squared = R2
+)
+```
+The variable X (gender) explains approximately 22.6% of the variability in weekly wages Y.
+
+(4) What is your interpretation of the estimated coefficients betaˆ
+0 and betaˆ1
+
+$\hat{\beta}_0 = 15.58$ is the average weekly wage (in $100) for females (X = 0).
+In other words, female workers earn on average $1,558 per week.
+
+$\hat{\beta}_1 = -2.81$ represents the difference in mean weekly wages between males and females.
+Since it’s negative, it means males earn $281 less (in $100 units) per week on average than females.
+
+$\hat{\beta}_0 + \hat{\beta}_1$ = 15.58 - 2.81 = 12.77
+This is the average weekly wage (in $100) for males (X = 1).
+So, males earn on average $1,277 per week.
+
+(6) Test the hypothesis that the average weekly wages of men is equal to that of women.
+
+(a) Specify the null and alternative hypothesis.
+$H_0:\ \mu_{\text{male}}=\mu_{\text{female}}\quad\Longleftrightarrow\quad H_0:\beta_1=0$
+$H_a:\ \mu_{\text{male}}\ne\mu_{\text{female}}\quad\Longleftrightarrow\quad H_a:\beta_1\ne 0$
+(two-sided test)
+
+(b) Specify the test statistic value.
+$t = \frac{\hat\beta_1 - 0}{\mathrm{SE}(\hat\beta_1)} = \frac{-2.81}{0.75} \approx -3.74.$
+
+(c) What distribution will the test statistic follow if the null hypothesis was true. Specify the
+critical/cutoff value.
+Under H_0 the test statistic follows a t-distribution with n-2=48 degrees of freedom:
+$t \sim t_{48}.$
+For a two-sided \alpha=0.05 test the critical cutoff is
+$t_{0.975,48}\approx 2.01 \.$
+So reject H_0 if |t|>2.01.
+
+(d) Make your conclusion.
+Since |t|=3.74 exceeds the critical value 2.01 (and $p\approx0.0005$), we reject H_0; we conclude the average weekly wages of men and women are not equal (men have significantly lower mean wages in this sample).
+
+
+## Question 7 (CH Page 155, Exercise 5.6)
+
+The price of a car is thought to depend on the horsepower of the engine and the country where the car is
+made. The variable Country has four categories: USA, Japan, Germany, and Others. To include the variable
+Country in a regression equation, three indicator variables are created, one for USA, another for Japan, and
+the third for Germany, while the Others category is chosen as the baseline. In addition, there are three
+interaction variables between the horsepower and each of the three Country categories (HP*USA, HP*Japan,
+HP*Germany). Some regression outputs when fitting three different models to the data are shown below.
+The usual regression assumptions hold.
+
+Model 1
+Source Sum of Squares df Mean Square F-test
+Regression 4604.7 1 4604.7 253
+Residual 1604.44 88 18.2323
+Variable Coefficient s.e. t-test p-value
+Intercept -6.107 1.487 -4.11 0.0001
+Horsepower 0.169 0.011 15.9 0.0001
+Model 2
+Source Sum of Squares df Mean Square F-test
+Regression 4818.84 4 1204.71 73.7
+Residual 1390.31 85 16.3566
+Variable Coefficient s.e. t-test p-value
+Intercept -4.117 1.582 -2.6 0.0109
+Horsepower 0.174 0.011 16.6 0.0001
+USA -3.162 1.351 -2.34 0.0216
+Japan -3.818 1.357 -2.81 0.0061
+Germany 0.311 1.871 0.166 0.8682
+Model 3
+Source Sum of Squares df Mean Square F-test
+Regression 4889.3 7 698.471 43.4
+Residual 1319.85 82 16.0957
+Variable Coefficient s.e. t-test p-value
+Intercept -10.882 4.216 -2.58 0.0116
+Horsepower 0.237 0.038 6.21 0.0001
+USA 2.076 4.916 0.42 0.6740
+Japan 4.755 4.685 1.01 0.3131
+Germany 11.774 9.235 1.28 0.2059
+HP*USA -0.052 0.042 -1.23 0.2204
+HP*Japan -0.077 0.041 -1.88 0.0631
+HP*Germany -0.095 0.066 -1.43 0.1560
+
+(1) Given the same horsepower, which country from the four categories has the least expensive car, across
+different horsepower values? Hint: think carefully which model (model 2 or model 3) allows you to
+draw your conclusion from easily. Pay attention to the meaning of the coefficients in the different model
+settings.
+
+Model 2: Thus, at the same HP, predicted price differences are just these constants. The most negative offset is Japan (-3.818) so Japan cars are least expensive (Model 2), then USA, then Others, and Germany the most expensive.
+
+
+```{r}
+# Model 3 coefficients
+coef_model3 <- list(
+  Intercept = -10.882,
+  HP = 0.237,
+  USA = 2.076,
+  Japan = 4.755,
+  Germany = 11.774,
+  HP_USA = -0.052,
+  HP_Japan = -0.077,
+  HP_Germany = -0.095
+)
+
+hp_values <- c(50, 100, 150, 200)
+
+predict_price <- function(hp, country) {
+  with(coef_model3, {
+    if (country == "Others")   return(Intercept + HP * hp)
+    if (country == "USA")      return((Intercept + USA) + (HP + HP_USA) * hp)
+    if (country == "Japan")    return((Intercept + Japan) + (HP + HP_Japan) * hp)
+    if (country == "Germany")  return((Intercept + Germany) + (HP + HP_Germany) * hp)
+  })
+}
+
+countries <- c("Others", "USA", "Japan", "Germany")
+
+# Create prediction table
+library(dplyr)
+prices3 <- expand.grid(HP = hp_values, Country = countries) %>%
+  rowwise() %>%
+  mutate(Predicted_Price = predict_price(HP, Country)) %>%
+  ungroup()
+
+library(ggplot2)
+ggplot(prices3, aes(x = HP, y = Predicted_Price, color = Country)) +
+  geom_line(size = 1.2) +
+  theme_minimal() +
+  labs(title = "Predicted Car Price vs Horsepower by Country",
+       y = "Predicted Price", x = "Horsepower")
+```
+Model 3:
+•HP < ~40: Others tends to be cheapest.
+•~40 ≤ HP ≲ 107: USA is typically cheapest.
+•HP ≳ 107 (and up to very large HP): Japan becomes cheapest.
+
+If we want a quick, straightforward conclusion that does not allow country slopes to vary with HP, use Model 2 — it yields: Japan has the least expensive cars at the same horsepower (Japan coefficient -3.818 is the most negative).
+  If interactions are plausible and Model 3 is preferred, you cannot declare a single country is always the cheapest — the cheapest country depends on horsepower, and the cross-over points (≈ 40, 62, 107 HP etc.) determine which country is cheapest in which HP range.
+  
+  
+(2) Given the horsepower of the car, test whether the Country is an important predictor of the price of a
+car. Hint: think which two models you should compare. Ultimately, you will compare model 1 with
+either model 2 or model 3. If you are unsure, you may try both comparisons.
+(a) Specify the null and alternative hypothesis. Which hypothesis corresponds to which model?
+
+Test A:
+•H_0: Country main effects are all 0 (no difference in intercepts)
+•H_a: At least one country main effect $\ne 0$
+
+(b) Specify the test statistic [Hint: write down the F statistic in terms of sum of squares and degrees
+of freedom in the reduced model and the full model].
+
+For comparing a reduced model (SSE_R, df_R) vs a full model (SSE_F, df_F) with q = df_R - df_F restrictions:
+
+$F \;=\; \frac{(\mathrm{SSE}_R - \mathrm{SSE}_F)/q}{\mathrm{SSE}_F/\text{df}_F}.$
+
+(c) Specify your conclusion.
+
+```{r}
+# Given SSE and dfs
+SSE1 <- 1604.44; df1 <- 88   # Model 1: HP only
+SSE2 <- 1390.31; df2 <- 85   # Model 2: HP + Country (main effects)
+SSE3 <- 1319.85; df3 <- 82   # Model 3: HP + Country + interactions
+
+# helper to compute F and p
+F_test <- function(SSE_reduced, df_reduced, SSE_full, df_full) {
+  q <- df_reduced - df_full
+  F <- ((SSE_reduced - SSE_full)/q) / (SSE_full/df_full)
+  p <- 1 - pf(F, q, df_full)
+  list(F = F, df1 = q, df2 = df_full, p_value = p)
+}
+
+# Model1 vs Model2
+test_A <- F_test(SSE1, df1, SSE2, df2)
+
+test_A;
+```
+Model1 vs Model2: $F\approx 4.36, p\approx 0.006 → reject.$ Country main effects are important given HP.
+
+
+(3) By comparing two of the above three models, test whether there is an interaction between Country and
+horsepower by doing the followings.
+(a) Specify the null and alternative hypothesis. Which hypothesis corresponds to which model?
+
+•H_0: No interaction between Country and horsepower (all HPxCountry coefficients = 0).
+→ Reduced model = Model 2 (HP + Country main effects only).
+•H_a: At least one HPxCountry interaction ≠ 0.
+→ Full model = Model 3 (HP + Country + HPxCountry).
+
+(b) Specify the test statistic [Hint: write down the F statistic in terms of sum of squares and degrees
+of freedom in the reduced model and the full model].
+```{r}
+# Given values
+SSE2 <- 1390.31  # Model 2 (no interactions)
+df2  <- 85
+SSE3 <- 1319.85  # Model 3 (with interactions)
+df3  <- 82
+
+q <- df2 - df3   # 3
+
+F_val <- ((SSE2 - SSE3)/q) / (SSE3/df3)
+p_val <- pf(F_val, q, df3, lower.tail = FALSE)
+
+F_val
+p_val
+```
+
+(c) Specify your conclusion.
+
+With $F \approx 1.46 and p \approx 0.23 > 0.05$, we fail to reject H_0.
+Conclusion: There is no statistically significant evidence (at the 5% level) that the effect of horsepower on price differs across countries. In other words, the HPxCountry interaction terms do not significantly improve the model beyond the main-effect country dummies.
